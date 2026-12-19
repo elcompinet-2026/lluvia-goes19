@@ -1,0 +1,26 @@
+name: Mantener repositorio activo (Keepalive)
+
+on:
+  schedule:
+    # Corre el día 1 de cada mes a las 06:00 UTC (02:00 HLV)
+    - cron: '0 6 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clonar repositorio
+        uses: actions/checkout@v4
+
+      - name: Actualizar marca de actividad mensual
+        run: |
+          date -u +"%Y-%m-%d %H:%M:%S UTC" > .keepalive
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .keepalive
+          git commit -m "chore: keepalive mensual para mantener activo cron"
+          git push
