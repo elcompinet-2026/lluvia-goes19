@@ -238,6 +238,18 @@ def main() -> None:
         "bounds": [[LAT_MIN, LON_MIN], [LAT_MAX, LON_MAX]],
         "aviso": "Estimación satelital de carácter educativo y orientativo (elcompi.net). No sustituye información meteorológica oficial.",
     }
+    
+        inicio_raw = locals().get("inicio_1h_hlv", "")
+        fin_raw    = locals().get("fin_ultimo_escaneo_hlv", "")
+        inicio_str = str(inicio_raw).replace(" HLV", "").strip()
+        fin_str    = str(fin_raw).replace(" HLV", "").strip()
+        n_escenas  = len(escenas_seleccionadas) if "escenas_seleccionadas" in locals() else len(claves)
+
+    if inicio_str and fin_str:
+       meta["ventana_hlv"] = f"{inicio_str}–{fin_str} HLV"
+       meta["hasta_hlv"]   = f"{fin_str} HLV"
+    meta["escenas_count"] = n_escenas
+
     with open(out_json, "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)
 
