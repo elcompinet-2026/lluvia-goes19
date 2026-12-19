@@ -1,0 +1,34 @@
+name: Actualizar capa GOES-19 Lluvia 1h (15 min)
+
+on:
+  schedule:
+    # Desplazado fuera de :00, :15, :30, :45 para evitar colas de GitHub Actions
+    - cron: '4,19,34,49 * * * *'
+  workflow_dispatch:
+
+jobs:
+  generar-capa:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Clonar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python con caché de pip
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Generar y subir capa GOES-19
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_REMOTE_DIR: ${{ secrets.FTP_REMOTE_DIR }}
+        run: python generar_capa_goes19_1h.py
