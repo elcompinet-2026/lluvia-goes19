@@ -192,6 +192,15 @@ def renderizar_png_transparente(acum_mm: np.ndarray, out_png: str) -> None:
     Image.fromarray(img_u8, mode="RGBA").save(out_png, optimize=True)
 
 
+def _parsear_marca_abi(nombre_archivo: str, prefijo: str) -> datetime | None:
+    """Extrae timestamp UTC desde _sYYYYMMDDHHMM... o _eYYYYMMDDHHMM..."""
+    m = re.search(rf"_{prefijo}(\d{{4}})(\d{{2}})(\d{{2}})(\d{{2}})(\d{{2}})", nombre_archivo)
+    if not m:
+        return None
+    y, mo, d, hh, mm = map(int, m.groups())
+    return datetime(y, mo, d, hh, mm, tzinfo=timezone.utc)
+
+
 def main() -> None:
     os.makedirs(OUT_DIR, exist_ok=True)
     s3 = boto3.client("s3", config=Config(signature_version=UNSIGNED))
@@ -227,28 +236,33 @@ def main() -> None:
     fecha_hlv, fecha_utc = extraer_fecha_escena(os.path.basename(claves[-1]))
     max_mm = float(np.nanmax(acum_1h)) if np.isfinite(acum_1h).any() else 0.0
 
+    tz_hlv = timezone(timedelta(hours=-4))
+    dt_ini_utc = _parsear_marca_abi(os.path.basename(claves[0]), "s")
+    dt_fin_utc = _parsear_marca_abi(os.path.basename(claves[-1]), "e")
+    if dt_fin_utc is None:
+        dt_ult_s = _parsear_marca_abi(os.path.basename(claves[-1]), "s")
+        if dt_ult_s is not None:
+            dt_fin_utc = dt_ult_s + timedelta(minutes=10)
+
+    inicio_str = dt_ini_utc.astimezone(tz_hlv).strftime("%H:%M") if dt_ini_utc else ""
+    fin_str    = dt_fin_utc.astimezone(tz_hlv).strftime("%H:%M") if dt_fin_utc else ""
+
     meta = {
         "fuente": "NOAA Enterprise Rain Rate GOES-19 (Estimación satelital última hora)",
         "bucket": BUCKET_ERR,
         "actualizado_hlv": fecha_hlv,
         "actualizado_utc": fecha_utc,
         "archivos_usados": len(claves),
+        "escenas_count": len(claves),
         "ultimo_archivo": os.path.basename(claves[-1]),
         "max_estimado_mm_1h": round(max_mm, 1),
         "bounds": [[LAT_MIN, LON_MIN], [LAT_MAX, LON_MAX]],
         "aviso": "Estimación satelital de carácter educativo y orientativo (elcompi.net). No sustituye información meteorológica oficial.",
     }
-    
-        inicio_raw = locals().get("inicio_1h_hlv", "")
-        fin_raw    = locals().get("fin_ultimo_escaneo_hlv", "")
-        inicio_str = str(inicio_raw).replace(" HLV", "").strip()
-        fin_str    = str(fin_raw).replace(" HLV", "").strip()
-        n_escenas  = len(escenas_seleccionadas) if "escenas_seleccionadas" in locals() else len(claves)
 
     if inicio_str and fin_str:
-       meta["ventana_hlv"] = f"{inicio_str}–{fin_str} HLV"
-       meta["hasta_hlv"]   = f"{fin_str} HLV"
-    meta["escenas_count"] = n_escenas
+        meta["ventana_hlv"] = f"{inicio_str}–{fin_str} HLV"
+        meta["hasta_hlv"]   = f"{fin_str} HLV"
 
     with open(out_json, "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)
