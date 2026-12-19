@@ -25,6 +25,12 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Generar capas GOES-19 (Lluvia, Rayos GLM y LST)
+        run: |
+          python generar_capa_goes19_1h.py
+          python generar_capa_glm_10m.py || true
+          python generar_capa_lst_goes19.py || true
+
       - name: Generar y subir capa GOES-19
         env:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
