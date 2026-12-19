@@ -1,0 +1,10 @@
+numpy
+scipy
+xarray
+cfgrib
+eccodes
+netCDF4
+matplotlib
+cartopy
+pillow
+requests
