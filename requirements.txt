@@ -2,6 +2,7 @@ numpy
 scipy
 xarray
 cfgrib
+boto3
 eccodes
 netCDF4
 matplotlib
