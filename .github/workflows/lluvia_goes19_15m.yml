@@ -1,9 +1,9 @@
 name: Actualizar capa GOES-19 Lluvia 1h (15 min)
 
 on:
-  schedule:
+  #schedule:
     # Desplazado fuera de :00, :15, :30, :45 para evitar colas de GitHub Actions
-    - cron: '4,19,34,49 * * * *'
+    #- cron: '4,19,34,49 * * * *'
   workflow_dispatch:
 
 jobs:
