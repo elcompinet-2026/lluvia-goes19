@@ -78,10 +78,8 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHATS: ${{ secrets.TELEGRAM_CHATS }}
-          TELEGRAM_CHATS_PRUEBA: ${{ secrets.TELEGRAM_CHATS_PRUEBA }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           EVENT_NAME: ${{ github.event_name }}
-          DESTINO_MANUAL: ${{ github.event.inputs.destino_telegram || 'pruebas' }}
+          DESTINO_MANUAL: ${{ github.event.inputs.destino_telegram || 'produccion' }}
         run: |
           python - <<'PY'
           import html
@@ -91,18 +89,18 @@ jobs:
           import sys
           import requests
 
-          token = (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
+          token = (os.getenv("_BOT_TOKEN") or "").strip()
           event_name = (os.getenv("EVENT_NAME") or "").strip()
-          destino_manual = (os.getenv("DESTINO_MANUAL") or "pruebas").strip().lower()
+          destino_manual = (os.getenv("DESTINO_MANUAL") or "produccion").strip().lower()
 
           modo_envio = "produccion" if event_name == "schedule" else destino_manual
           if modo_envio == "produccion":
-              raw_chats = (os.getenv("TELEGRAM_CHATS") or os.getenv("TELEGRAM_CHAT_ID") or "").strip()
+              raw_chats = (os.getenv("_CHATS") or os.getenv("_CHATS") or "").strip()
           else:
-              raw_chats = (os.getenv("TELEGRAM_CHATS_PRUEBA") or os.getenv("TELEGRAM_CHAT_ID") or "").strip()
+              raw_chats = (os.getenv("_CHATS") or os.getenv("_CHATS") or "").strip()
 
           if not token or not raw_chats:
-              print(f"⚠ Faltan credenciales de Telegram para '{modo_envio}'; se omite envío.")
+              print(f"⚠ Faltan credenciales de  para '{modo_envio}'; se omite envío.")
               sys.exit(0)
 
           destinos, vistos = [], set()
@@ -131,7 +129,7 @@ jobs:
               )
               for cid, tid in destinos:
                   if vid and os.path.exists(vid) and vid.endswith(".mp4"):
-                      url = f"https://api.telegram.org/bot{token}/sendVideo"
+                      url = f"https://api..org/bot{token}/sendVideo"
                       data = {"chat_id": cid, "caption": caption, "parse_mode": "HTML", "supports_streaming": "true"}
                       if tid:
                           data["message_thread_id"] = tid
