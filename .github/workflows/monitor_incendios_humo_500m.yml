@@ -1,0 +1,164 @@
+name: Monitor de Incendios y Humo 500 m (GOES-19)
+
+on:
+  schedule:
+    # 16:45 HLV (20:45 UTC) — ventana diurna óptima 14:30 a 16:30 HLV
+    - cron: '45 20 * * *'
+  workflow_dispatch:
+    inputs:
+      regiones:
+        description: 'Regiones a generar'
+        type: choice
+        required: false
+        default: 'todas'
+        options:
+          - todas
+          - centro_norte
+          - llanos_occ
+          - guarico
+      escenas:
+        description: 'Número de escenas cada 10 min (12 = 2 horas)'
+        type: string
+        required: false
+        default: '12'
+      enviar_telegram:
+        description: 'Enviar videos/imágenes a Telegram'
+        type: boolean
+        required: false
+        default: true
+      destino_telegram:
+        description: 'Destino del envío manual'
+        type: choice
+        required: false
+        default: 'pruebas'
+        options:
+          - pruebas
+          - produccion
+
+concurrency:
+  group: monitor-incendios-500m
+  cancel-in-progress: false
+
+jobs:
+  generar_monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Instalar librerías del sistema (Cartopy y FFmpeg)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgeos-dev libproj-dev proj-data proj-bin ffmpeg
+
+      - name: Configurar Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Instalar dependencias Python
+        run: |
+          python -m pip install --upgrade pip
+          pip install numpy scipy matplotlib cartopy xarray h5netcdf h5py requests pillow
+
+      - name: Ejecutar MONITOR_INCENDIOS_HUMO_500M_V1_0.py
+        env:
+          MPLBACKEND: Agg
+          FIRMS_MAP_KEY: ${{ secrets.FIRMS_MAP_KEY }}
+        run: |
+          python MONITOR_INCENDIOS_HUMO_500M_V1_0.py \
+            --regiones "${{ github.event.inputs.regiones || 'todas' }}" \
+            --animar "${{ github.event.inputs.escenas || '12' }}"
+
+      - name: Enviar MP4 a Telegram (producción en automático / pruebas en manual)
+        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.enviar_telegram != 'false' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHATS: ${{ secrets.TELEGRAM_CHATS }}
+          TELEGRAM_CHATS_PRUEBA: ${{ secrets.TELEGRAM_CHATS_PRUEBA }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          EVENT_NAME: ${{ github.event_name }}
+          DESTINO_MANUAL: ${{ github.event.inputs.destino_telegram || 'pruebas' }}
+        run: |
+          python - <<'PY'
+          import html
+          import json
+          import os
+          import re
+          import sys
+          import requests
+
+          token = (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
+          event_name = (os.getenv("EVENT_NAME") or "").strip()
+          destino_manual = (os.getenv("DESTINO_MANUAL") or "pruebas").strip().lower()
+
+          modo_envio = "produccion" if event_name == "schedule" else destino_manual
+          if modo_envio == "produccion":
+              raw_chats = (os.getenv("TELEGRAM_CHATS") or os.getenv("TELEGRAM_CHAT_ID") or "").strip()
+          else:
+              raw_chats = (os.getenv("TELEGRAM_CHATS_PRUEBA") or os.getenv("TELEGRAM_CHAT_ID") or "").strip()
+
+          if not token or not raw_chats:
+              print(f"⚠ Faltan credenciales de Telegram para '{modo_envio}'; se omite envío.")
+              sys.exit(0)
+
+          destinos, vistos = [], set()
+          for m in re.finditer(r"(?<!\d)(-?\d{5,})(?:\s*[:/]\s*(\d+))?|(@[A-Za-z0-9_]{5,})", raw_chats):
+              cid = (m.group(1) or m.group(3) or "").strip()
+              tid = (m.group(2) or "").strip()
+              if cid and (cid, tid) not in vistos:
+                  vistos.add((cid, tid))
+                  destinos.append((cid, tid))
+
+          meta = json.loads(open("salida_incendios_500m/resumen_incendios_500m.json", encoding="utf-8").read())
+          pie = (
+              "<i>⚠️ Producto automatizado generado por un script; puede contener errores. "
+              "Información de carácter educativo y orientativo (elcompi.net); no sustituye "
+              "análisis ni alertas meteorológicas o ambientales oficiales.</i>"
+          )
+
+          for rkey, info in meta.get("regiones", {}).items():
+              vid = info.get("animacion")
+              png = info.get("ultimo_png")
+              caption = (
+                  f"🔥 <b>Focos de Calor y Humo · {html.escape(info['nombre'])}</b>\n"
+                  f"🛰️ GOES-19 True Color 500 m · {html.escape(meta['inicio_hlv'])} → {html.escape(meta['fin_hlv'])}\n"
+                  f"• Anomalías térmicas B7 (última escena): <b>{info['focos_b7_ultima']}</b>\n\n"
+                  + pie
+              )
+              for cid, tid in destinos:
+                  if vid and os.path.exists(vid) and vid.endswith(".mp4"):
+                      url = f"https://api.telegram.org/bot{token}/sendVideo"
+                      data = {"chat_id": cid, "caption": caption, "parse_mode": "HTML", "supports_streaming": "true"}
+                      if tid:
+                          data["message_thread_id"] = tid
+                      with open(vid, "rb") as fh:
+                          resp = requests.post(url, data=data, files={"video": fh}, timeout=180)
+                  elif png and os.path.exists(png):
+                      url = f"https://api.telegram.org/bot{token}/sendPhoto"
+                      data = {"chat_id": cid, "caption": caption, "parse_mode": "HTML"}
+                      if tid:
+                          data["message_thread_id"] = tid
+                      with open(png, "rb") as fh:
+                          resp = requests.post(url, data=data, files={"photo": fh}, timeout=120)
+                  else:
+                      continue
+                  if not resp.ok:
+                      print(f"Error HTTP {resp.status_code} Telegram ({rkey}): {resp.text}", file=sys.stderr)
+                      sys.exit(1)
+              print(f"✔ {info['nombre']} enviado a Telegram ({modo_envio})")
+          PY
+
+      - name: Subir artefactos (MP4 y PNG)
+        uses: actions/upload-artifact@v4
+        with:
+          name: monitor-incendios-500m-${{ github.run_number }}
+          path: |
+            salida_incendios_500m/*_ULTIMO.png
+            salida_incendios_500m/*_ANIM.mp4
+            salida_incendios_500m/*_ANIM.gif
+            salida_incendios_500m/resumen_incendios_500m.json
+          retention-days: 7
